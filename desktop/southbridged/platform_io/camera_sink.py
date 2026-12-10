@@ -1,14 +1,115 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import logging
+import mmap
 import os
 import shutil
+import struct
 import subprocess
 import threading
-import zlib
 
 log = logging.getLogger("southbridge.platform.camera")
+
+SHM_NAME = "Local\\SouthbridgeCameraV1"
+SHM_MAGIC = 0x4D434253  # "SBCM" little-endian
+SHM_VERSION = 1
+SHM_FMT_NV12 = 2
+SHM_MAX_SLOT = 6 * 1024 * 1024
+SHM_SLOTS = 2
+SHM_BYTES = 64 + SHM_SLOTS * SHM_MAX_SLOT
+_HEADER_STRUCT = struct.Struct("<IIIIIIIIIIQQII")
+SOUTHBRIDGE_CAM_CLSID = "{7E3F9C41-8A52-4F6B-B8E1-29D4A1F7C301}"
+
+
+def is_southbridge_camera_registered() -> bool:
+    """Return True if the Southbridge Camera COM DLL is registered on Windows."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CLASSES_ROOT,
+            f"CLSID\\{SOUTHBRIDGE_CAM_CLSID}\\InprocServer32",
+            0,
+            winreg.KEY_READ,
+        ) as key:
+            dll_path, _ = winreg.QueryValueEx(key, None)
+            return bool(dll_path and os.path.isfile(str(dll_path)))
+    except OSError:
+        return False
+
+
+def _monotonic_us() -> int:
+    if os.name == "nt":
+        try:
+            get_tick64 = ctypes.windll.kernel32.GetTickCount64
+            get_tick64.restype = ctypes.c_uint64
+            return int(get_tick64()) * 1000
+        except Exception:
+            pass
+    import time
+
+    return time.monotonic_ns() // 1000
+
+
+class _WinCameraShmWriter:
+    """Tear-free double-buffered writer feeding Local\\SouthbridgeCameraV1."""
+
+    def __init__(self, width: int, height: int, fps: int) -> None:
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.owner_pid = os.getpid()
+        self.active_slot = 0
+        self.frame_seq = 0
+        self._mmap: mmap.mmap | None = mmap.mmap(-1, SHM_BYTES, tagname=SHM_NAME, access=mmap.ACCESS_WRITE)
+        self._write_header(frame_bytes=0, slot=0)
+
+    def _write_header(self, *, frame_bytes: int, slot: int) -> None:
+        if self._mmap is None:
+            return
+        self._mmap[:64] = _HEADER_STRUCT.pack(
+            SHM_MAGIC,
+            SHM_VERSION,
+            self.width,
+            self.height,
+            self.fps,
+            1,
+            SHM_FMT_NV12,
+            self.width,
+            frame_bytes,
+            slot,
+            self.frame_seq,
+            _monotonic_us() if self.owner_pid else 0,
+            self.owner_pid,
+            0,
+        )
+
+    def send_nv12(self, payload: bytes | bytearray | memoryview) -> None:
+        if self._mmap is None:
+            return
+        size = len(payload)
+        if size <= 0 or size > SHM_MAX_SLOT:
+            return
+        next_slot = 1 - self.active_slot
+        offset = 64 + next_slot * SHM_MAX_SLOT
+        self._mmap[offset : offset + size] = payload
+        self.frame_seq += 1
+        self.active_slot = next_slot
+        self._write_header(frame_bytes=size, slot=next_slot)
+
+    def close(self) -> None:
+        if self._mmap is None:
+            return
+        self.owner_pid = 0
+        with contextlib.suppress(Exception):
+            self._write_header(frame_bytes=0, slot=self.active_slot)
+        with contextlib.suppress(Exception):
+            self._mmap.close()
+        self._mmap = None
 
 
 class CameraSink:
@@ -93,15 +194,10 @@ class CameraSink:
             log.info("camera sink idle — bundled ffmpeg is unavailable")
             return
         try:
-            import pyvirtualcam
-            import numpy as np
-
-            self._camera = pyvirtualcam.Camera(
+            self._camera = _WinCameraShmWriter(
                 width=self.width,
                 height=self.height,
                 fps=self.fps,
-                fmt=pyvirtualcam.PixelFormat.NV12,
-                backend="obs",
             )
             self._proc = subprocess.Popen(
                 [
@@ -116,6 +212,7 @@ class CameraSink:
                     "-framerate", str(self.fps),
                     "-i", "pipe:0",
                     "-an",
+                    "-vf", f"scale={self.width}:{self.height}",
                     "-pix_fmt", "nv12",
                     "-f", "rawvideo",
                     "pipe:1",
@@ -129,7 +226,6 @@ class CameraSink:
             self._stopping.clear()
             self._reader = threading.Thread(
                 target=self._pump_windows_frames,
-                args=(np,),
                 daemon=True,
                 name="southbridge-camera",
             )
@@ -141,18 +237,19 @@ class CameraSink:
                 name="southbridge-camera-ffmpeg-log",
             )
             self._stderr_reader.start()
-            self.kind = "obs-virtual-camera"
-            log.info("camera sink: phone video -> %s", self._camera.device)
-        except ImportError:
-            log.info("camera sink idle — install the Southbridge Windows extras and OBS Virtual Camera")
-            self._close_windows()
+            self.kind = "southbridge-camera"
+            registered = is_southbridge_camera_registered()
+            log.info(
+                "camera sink: phone video -> %s (DirectShow registered=%s)",
+                SHM_NAME,
+                registered,
+            )
         except Exception as exc:
-            log.info("camera sink idle — OBS Virtual Camera is not ready: %s", exc)
+            log.info("camera sink idle — Southbridge Camera init failed: %s", exc)
             self._close_windows()
 
-    def _pump_windows_frames(self, numpy) -> None:
+    def _pump_windows_frames(self) -> None:
         frame_size = self.width * self.height * 3 // 2
-        shape = (self.height * 3 // 2, self.width)
         output = self._proc.stdout if self._proc else None
         if output is None:
             return
@@ -165,19 +262,20 @@ class CameraSink:
                         return_code = self._proc.poll() if self._proc else None
                         log.warning("ffmpeg video decoder stopped (exit=%s)", return_code)
                     break
-                frame = numpy.frombuffer(raw, dtype=numpy.uint8).reshape(shape)
-                self._camera.send(frame)
+                if self._camera is None:
+                    break
+                self._camera.send_nv12(raw)
                 frames_sent += 1
                 if frames_sent == 1:
-                    log.info("virtual camera received its first decoded frame")
+                    log.info("Southbridge Camera received its first decoded frame")
                 elif frames_sent % (self.fps * 2) == 0:
                     log.info(
-                        "virtual camera health: delivered=%d frames (30 fps live stream)",
+                        "Southbridge Camera health: delivered=%d frames (30 fps live stream)",
                         frames_sent,
                     )
             except Exception as exc:
                 if not self._stopping.is_set():
-                    log.warning("virtual camera frame failed: %s", exc)
+                    log.warning("Southbridge Camera frame failed: %s", exc)
                 break
 
     def _read_exact(self, output, size: int) -> bytearray | None:

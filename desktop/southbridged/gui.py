@@ -453,6 +453,38 @@ class RoundedCard(tk.Frame):
                 ).pack(side="right")
 
 
+def _format_link_metrics(stats: dict | None, connected: bool, is_usb_link: bool) -> tuple[str, str]:
+    """Return `(badge_text, fg_color)` for the Hero Link Bar Ping & Packet Loss pill."""
+    if not connected:
+        return "PING --  ·  LOSS --", TEXT_MUTED
+    if not stats:
+        if is_usb_link:
+            return "PING <1ms · LOSS 0%", ACCENT_EMERALD
+        return "PROBING LINK...", TEXT_MUTED
+    rtt = stats.get("rtt_ms")
+    peak = stats.get("peak_ms")
+    loss = stats.get("loss_pct")
+    proto = str(stats.get("proto") or "")
+    if proto == "udp_blocked":
+        text = f"TCP {int(rtt)}ms · UDP BLOCKED" if rtt is not None else "UDP BLOCKED"
+        return text, ACCENT_AMBER
+    if rtt is not None:
+        rtt_val = int(rtt)
+        peak_val = int(peak) if peak is not None else rtt_val
+        loss_val = int(loss) if loss is not None else 0
+        peak_part = f" (PK {peak_val}ms)" if peak_val > rtt_val + 25 else ""
+        proto_part = " [TCP]" if proto == "tcp" else ""
+        text = f"PING {rtt_val}ms{peak_part} · LOSS {loss_val}%{proto_part}"
+        if loss_val >= 5 or rtt_val > 100:
+            return text, ACCENT_ROSE
+        if loss_val > 0 or rtt_val > 30 or peak_val > 80:
+            return text, ACCENT_AMBER
+        return text, ACCENT_EMERALD
+    if loss is not None:
+        return f"PING -- · LOSS {int(loss)}%", ACCENT_ROSE
+    return "PROBING LINK...", TEXT_MUTED
+
+
 class SouthbridgeGUI:
     """Obsidian Silicon desktop dashboard mirroring the Android companion."""
 
@@ -473,6 +505,7 @@ class SouthbridgeGUI:
         self.lbl_hero_dot: tk.Label | None = None
         self.lbl_link: tk.Label | None = None
         self.lbl_pair: tk.Label | None = None
+        self.lbl_net_metrics: tk.Label | None = None
         self.lbl_this_pc: tk.Label | None = None
         self.btn_mode_wifi: tk.Button | None = None
         self.btn_mode_usb: tk.Button | None = None
@@ -514,6 +547,8 @@ class SouthbridgeGUI:
             "adb_devs": [],
             "cpu": {"cpu_u": 0.0, "cpu_t": None, "mem_u": 0.0},
             "gpu": {"gpu_u": 0.0, "gpu_t": None},
+            "mic_driver": {"backend": "none", "render_device": "", "capture_device": ""},
+            "unitra": {},
         }
         self._bg_thread: threading.Thread | None = None
 
@@ -607,6 +642,16 @@ class SouthbridgeGUI:
             pady=2,
         )
         self.lbl_pair.pack(side="left", padx=(10, 0))
+        self.lbl_net_metrics = tk.Label(
+            title_row,
+            text="PING --  ·  LOSS --",
+            font=("Consolas", 8, "bold"),
+            fg=TEXT_MUTED,
+            bg=BG_ELEVATED,
+            padx=8,
+            pady=2,
+        )
+        self.lbl_net_metrics.pack(side="left", padx=(8, 0))
 
         self.lbl_link = tk.Label(
             left,
@@ -778,7 +823,7 @@ class SouthbridgeGUI:
         self._populate_module_grid(quick_mods.body, columns=2)
         self.lbl_overview_devices = tk.Label(
             quick_mods.body,
-            text="Windows drivers · Camera: off · Mic: off",
+            text="Windows drivers · Camera: off · Mic: checking…",
             font=FONT_SMALL,
             fg=TEXT_MUTED,
             bg=BG_SURFACE,
@@ -1000,7 +1045,7 @@ class SouthbridgeGUI:
         self._populate_module_grid(card.body, columns=1)
         self.lbl_device_status = tk.Label(
             card.body,
-            text="Windows virtual camera (OBS VirtualCam) and microphone (VB-Audio Cable) status.",
+            text="Built-in drivers: Southbridge Camera (video) and Unitra Virtual Audio Cable (mic).",
             font=FONT_SMALL,
             fg=TEXT_MUTED,
             bg=BG_SURFACE,
@@ -1227,6 +1272,9 @@ class SouthbridgeGUI:
         self._bg_thread.start()
 
     def _bg_poll_worker(self) -> None:
+        from .platform_io.audio_sink import probe_windows_mic_backend
+        from .platform_io.camera_sink import is_southbridge_camera_registered
+        from .platform_io.unitra_mic import inspect_unitra_status
         from .plugins.telemetry_hud import _cpu_stats, _gpu_stats
         from .usb_tunnel import find_usb_tether_info, list_adb_devices
 
@@ -1235,13 +1283,19 @@ class SouthbridgeGUI:
         cached_link_ip = ""
         cached_tether = None
         cached_adb: list[str] = []
+        cached_mic_driver: dict[str, str] = {"backend": "none", "render_device": "", "capture_device": ""}
+        cached_unitra: dict[str, Any] = {}
+        cached_cam_reg = False
+        force_net_probe = True
         while not self._bg_stop.is_set():
             if not self._is_visible:
                 self._bg_wake.wait(timeout=2.0)
                 self._bg_wake.clear()
+                force_net_probe = True
                 continue
             now = time.monotonic()
-            if now - last_net_probe >= 5.0:
+            if force_net_probe or now - last_net_probe >= 5.0:
+                force_net_probe = False
                 last_net_probe = now
                 with contextlib.suppress(Exception):
                     cached_adapters = get_local_ipv4_list()
@@ -1255,6 +1309,13 @@ class SouthbridgeGUI:
                         cached_adb = list_adb_devices()
                 else:
                     cached_adb = []
+                with contextlib.suppress(Exception):
+                    cached_mic_driver = probe_windows_mic_backend()
+                if os.name == "nt":
+                    with contextlib.suppress(Exception):
+                        cached_unitra = inspect_unitra_status()
+                    with contextlib.suppress(Exception):
+                        cached_cam_reg = is_southbridge_camera_registered()
 
             cpu = None
             gpu = None
@@ -1286,8 +1347,12 @@ class SouthbridgeGUI:
                 "adb_devs": cached_adb,
                 "cpu": cpu or {"cpu_u": 0.0, "cpu_t": None, "mem_u": 0.0},
                 "gpu": gpu or {"gpu_u": 0.0, "gpu_t": None},
+                "mic_driver": cached_mic_driver,
+                "unitra": cached_unitra,
+                "cam_registered": cached_cam_reg,
             }
-            self._bg_wake.wait(timeout=1.5)
+            if self._bg_wake.wait(timeout=1.5):
+                force_net_probe = True
             self._bg_wake.clear()
 
     def _wake_on_tk_thread(self) -> None:
@@ -1381,6 +1446,13 @@ class SouthbridgeGUI:
         if self.lbl_hero_dot:
             self.lbl_hero_dot.config(fg=accent)
 
+        if self.lbl_net_metrics:
+            stats = (
+                getattr(sess, "link_stats", None) if sess is not None else snap.get("link_stats")
+            )
+            badge_text, badge_color = _format_link_metrics(stats, connected, is_usb_link)
+            self.lbl_net_metrics.config(text=badge_text, fg=badge_color)
+
         if connected:
             link_type = "USB 0ms" if is_usb_link else "Wi-Fi LAN"
             if self.lbl_link:
@@ -1443,12 +1515,29 @@ class SouthbridgeGUI:
             mic = self.daemon.registry.plugins.get("studio_mic")
             camera_ready = getattr(getattr(camera, "_sink", None), "kind", "none")
             mic_ready = getattr(getattr(mic, "_sink", None), "kind", "none")
-            camera_text = "ready" if camera_ready != "none" else (
-                "driver needed" if camera and camera.enabled else "off"
+            mic_driver = snap.get("mic_driver") or {}
+            unitra = snap.get("unitra") or {}
+            backend = mic_driver.get("backend", "none")
+            capture_name = mic_driver.get("capture_device", "")
+            camera_text = (
+                "Southbridge Camera streaming"
+                if camera_ready != "none"
+                else (
+                    "Southbridge Camera ready"
+                    if snap.get("cam_registered")
+                    else "setup required"
+                )
             )
-            mic_text = "ready" if mic_ready != "none" else (
-                "driver needed" if mic and mic.enabled else "off"
+            unitra_ready = (
+                mic_ready == "unitra-virtual-mic"
+                or backend == "unitra"
+                or bool(unitra.get("devnode_healthy"))
             )
+            if unitra_ready:
+                cap = capture_name or "Microphone Array (Unitra Virtual Audio Cable)"
+                mic_text = f"Unitra ready ('{cap}')"
+            else:
+                mic_text = "driver missing (re-run Southbridge Setup)"
             drv = f"Windows drivers · Camera: {camera_text} · Mic: {mic_text}"
             if self.lbl_device_status:
                 self.lbl_device_status.config(text=drv)

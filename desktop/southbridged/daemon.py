@@ -10,13 +10,14 @@ from collections import deque
 from .config import Config
 from .discovery import MdnsDiscovery
 from .discovery.mdns import _is_local_ipv4, effective_link_ip
+from .platform_io.audio_sink import probe_windows_mic_backend
 from .platform_io.display import (
     constrain_cursor_to_physical,
     ensure_cursor_constraint,
     release_cursor_constraint,
 )
 from .plugins import PluginRegistry
-from .protocol import BioStatus, Frame, MsgType
+from .protocol import BioStatus, Channel, Flags, Frame, MsgType
 from .transport import BiometricService, ControlServer, create_udp_channel
 from .usb_tunnel import UsbWatcher
 
@@ -73,6 +74,12 @@ class SouthbridgeDaemon:
         self.dropped_mirror_frames = 0
         self._senders: dict[int, _SessionOutbound] = {}
         self.control.on_session = self._on_session
+        self._mic_backend_info: dict[str, str] = {
+            "backend": "none",
+            "render_device": "",
+            "capture_device": "",
+        }
+        self.control.mic_info_provider = lambda: dict(self._mic_backend_info)
         self.usb_watcher = UsbWatcher(self.config.tcp_port, daemon=self)
         self.apply_monitor_gate()
 
@@ -80,6 +87,8 @@ class SouthbridgeDaemon:
         self.control.on_udp_frame = lambda kind, payload: self._on_tunnel(kind, payload)
         self.control.on_pointer_frame = self._on_pointer_frame
         self.control.on_config = self._on_config
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(self.refresh_mic_backend)
         self.registry.start()
         await self.control.start()
         self.udp = await create_udp_channel(
@@ -166,6 +175,26 @@ class SouthbridgeDaemon:
         log.info("daemon shutdown complete")
 
     def _on_udp_frame(self, frame: Frame, addr) -> None:
+        if (
+            frame.msg_type == int(MsgType.HEARTBEAT)
+            and not (frame.flags & int(Flags.REPLY))
+            and 12 <= len(frame.payload) <= 32
+        ):
+            peer_ip = str(addr[0]) if addr else ""
+            if self.udp is not None and any(
+                s.host == peer_ip for s in self.control.sessions.values()
+            ):
+                self.udp.send(
+                    Frame(
+                        msg_type=int(MsgType.HEARTBEAT),
+                        channel=int(Channel.CONTROL),
+                        flags=int(Flags.REPLY),
+                        seq=frame.seq,
+                        payload=frame.payload,
+                    ),
+                    addr,
+                )
+            return
         if frame.msg_type == int(MsgType.POINTER_DELTA):
             frame = Frame(
                 msg_type=frame.msg_type,
@@ -272,6 +301,9 @@ class SouthbridgeDaemon:
             plugin = MODULE_MAP[module]
             if self.registry.plugins[plugin].enabled != enabled:
                 self.registry.set_enabled(plugin, enabled)
+            if module == "mic":
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(self.refresh_mic_backend)
         await self._send_full_config()
 
     def _outbound_for(self, session) -> _SessionOutbound:
@@ -389,8 +421,22 @@ class SouthbridgeDaemon:
             log.warning("mDNS restart after address change failed: %s", exc)
         return f"Link address updated · {self.link_ip()}:{cfg.tcp_port}"
 
+    def refresh_mic_backend(self) -> dict[str, str]:
+        info = probe_windows_mic_backend()
+        self._mic_backend_info = info
+        return info
+
+    def reopen_mic_sink(self) -> dict[str, str]:
+        mic = self.registry.plugins.get("studio_mic")
+        if mic is not None and mic.enabled:
+            with contextlib.suppress(Exception):
+                mic.stop()
+                mic.start()
+        return self.refresh_mic_backend()
+
     def status(self) -> dict:
         monitor = self.registry.plugins.get("monitor_stream")
+        primary = self.control.primary()
         return {
             "uptime_s": round(time.time() - self.started_at, 1),
             "tcp_port": self.config.tcp_port,
@@ -401,6 +447,8 @@ class SouthbridgeDaemon:
             "udp_rx_frames": self.udp.rx_frames if self.udp else 0,
             "paired_devices": list(self.config.peers.keys()),
             "link_ip": self.link_ip(),
+            "link_stats": dict(primary.link_stats) if primary and primary.link_stats else None,
+            "mic_driver": dict(self._mic_backend_info),
             "second_monitor": {
                 "active": bool(monitor and monitor.active),
                 "display": monitor.source if monitor else "",

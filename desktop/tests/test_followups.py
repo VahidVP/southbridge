@@ -452,3 +452,113 @@ def test_find_usb_tether_skips_netsh_when_win32_adapters_empty(monkeypatch) -> N
     monkeypatch.setattr(subprocess, "run", _forbid_netsh)
     assert usb_tunnel.find_usb_tether_info() is None
     assert called is False
+
+
+def test_udp_heartbeat_echo_and_link_stats_and_gui_badge(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import struct
+
+    from southbridged import gui
+    from southbridged.config import Config
+    from southbridged.daemon import SouthbridgeDaemon
+    from southbridged.protocol import Channel, Flags, Frame, MsgType
+    from southbridged.transport.control_server import PeerSession
+
+    async def scenario() -> None:
+        monkeypatch.setattr(Config, "path", property(lambda self: tmp_path / "config.json"))
+        daemon = SouthbridgeDaemon(Config())
+
+        sent_udp: list[tuple[Frame, tuple[str, int]]] = []
+        daemon.udp = types.SimpleNamespace(rx_frames=0, send=lambda f, addr: sent_udp.append((f, addr)))
+
+        class DummyWriter:
+            def __init__(self) -> None:
+                self.packets: list[bytes] = []
+
+            def write(self, data: bytes) -> None:
+                self.packets.append(data)
+
+            async def drain(self) -> None:
+                pass
+
+            def is_closing(self) -> bool:
+                return False
+
+            def get_extra_info(self, *_):
+                return ("192.168.1.5", 9000)
+
+            def close(self) -> None:
+                pass
+
+        session = PeerSession(device_id="phone-1", name="Phone", writer=DummyWriter())
+        daemon.control.sessions["phone-1"] = session
+
+        # Stranger UDP heartbeat probes are ignored; active session host gets immediate REPLY echo.
+        probe_payload = struct.pack("<QIq", 0x123456789ABCDEF0, 42, 987654321)
+        probe_frame = Frame(
+            msg_type=int(MsgType.HEARTBEAT),
+            channel=int(Channel.CONTROL),
+            flags=Flags.NONE,
+            seq=42,
+            payload=probe_payload,
+        )
+        daemon._on_udp_frame(probe_frame, ("192.168.1.99", 55555))
+        assert sent_udp == []
+
+        daemon._on_udp_frame(probe_frame, ("192.168.1.5", 55555))
+        assert len(sent_udp) == 1
+        echo, addr = sent_udp[0]
+        assert addr == ("192.168.1.5", 55555)
+        assert echo.msg_type == int(MsgType.HEARTBEAT)
+        assert echo.flags & int(Flags.REPLY)
+        assert echo.payload == probe_payload
+
+        # cping -> cpong reply and link_stats ingestion update session & daemon status().
+        writer = session.writer
+        await daemon.control._dispatch(
+            session,
+            Frame(msg_type=int(MsgType.TEXT), channel=int(Channel.CONTROL), payload=b"cping:7:555"),
+            writer,
+        )
+        assert b"cpong:7:555" in b"".join(session.writer.packets)
+
+        stats_obj = {"rtt_ms": 14, "peak_ms": 190, "loss_pct": 5, "proto": "udp"}
+        await daemon.control._dispatch(
+            session,
+            Frame(
+                msg_type=int(MsgType.TEXT),
+                channel=int(Channel.CONTROL),
+                payload=("link_stats:" + json.dumps(stats_obj)).encode("utf-8"),
+            ),
+            writer,
+        )
+        assert session.link_stats == stats_obj
+        assert daemon.status()["link_stats"] == stats_obj
+
+    asyncio.run(scenario())
+
+    idle_text, _ = gui._format_link_metrics(None, connected=False, is_usb_link=False)
+    assert "PING --" in idle_text
+    ok_text, ok_color = gui._format_link_metrics(
+        {"rtt_ms": 8, "peak_ms": 12, "loss_pct": 0, "proto": "udp"},
+        connected=True,
+        is_usb_link=False,
+    )
+    assert ok_text == "PING 8ms · LOSS 0%"
+    assert ok_color == gui.ACCENT_EMERALD
+    loss_text, loss_color = gui._format_link_metrics(
+        {"rtt_ms": 14, "peak_ms": 190, "loss_pct": 5, "proto": "udp"},
+        connected=True,
+        is_usb_link=False,
+    )
+    assert loss_text == "PING 14ms (PK 190ms) · LOSS 5%"
+    assert loss_color == gui.ACCENT_ROSE
+    blk_text, blk_color = gui._format_link_metrics(
+        {"rtt_ms": 12, "loss_pct": 100, "proto": "udp_blocked"},
+        connected=True,
+        is_usb_link=False,
+    )
+    assert blk_text == "TCP 12ms · UDP BLOCKED"
+    assert blk_color == gui.ACCENT_AMBER

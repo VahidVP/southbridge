@@ -42,35 +42,49 @@ def _is_elevated() -> bool:
 
 
 def _sensor_helper() -> Path | None:
-    helper_dir = (
-        Path(getattr(sys, "_MEIPASS")) / "sensor_host"
-        if getattr(sys, "frozen", False)
-        else Path(__file__).resolve().parents[2] / "sensor_host" / "publish"
-    )
-    helper = helper_dir / "Southbridge.SensorHost.dll"
-    return helper if helper.is_file() else None
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass:
+            candidates.append(Path(meipass) / "bin" / "Southbridge.SensorHost.exe")
+            candidates.append(Path(meipass) / "sensor_host" / "Southbridge.SensorHost.dll")
+        candidates.append(exe_dir / "bin" / "Southbridge.SensorHost.exe")
+    else:
+        desktop_root = Path(__file__).resolve().parents[2]
+        candidates.append(desktop_root / "bin" / "Southbridge.SensorHost.exe")
+        candidates.append(desktop_root / "sensor_host" / "publish" / "Southbridge.SensorHost.dll")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _dotnet_exe() -> str | None:
     dotnet = shutil.which("dotnet")
     if dotnet is None:
-        dotnet = str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "dotnet" / "dotnet.exe")
+        base = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+        dotnet = str(Path(base) / "dotnet" / "dotnet.exe")
     return dotnet if Path(dotnet).is_file() else None
 
 
 def _run_sensor_helper() -> tuple[float | None, str | None]:
-    """Run the bundled .NET sensor host directly; only works when elevated."""
+    """Run the bundled CPU sensor host directly; only works when elevated."""
     helper = _sensor_helper()
     if helper is None:
         _warn_cpu_sensor_once("bundled CPU sensor host is missing")
         return None, None
-    dotnet = _dotnet_exe()
-    if dotnet is None:
-        _warn_cpu_sensor_once("the .NET 8 runtime is unavailable")
-        return None, None
+    if helper.suffix.lower() == ".exe":
+        cmd = [str(helper)]
+    else:
+        dotnet = _dotnet_exe()
+        if dotnet is None:
+            _warn_cpu_sensor_once("the .NET 8 runtime is unavailable")
+            return None, None
+        cmd = [dotnet, str(helper)]
     try:
         result = subprocess.run(
-            [dotnet, str(helper)],
+            cmd,
             capture_output=True,
             text=True,
             timeout=3.0,

@@ -169,6 +169,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="start in tray without opening the dashboard",
     )
+    parser.add_argument(
+        "--install-unitra-mic",
+        action="store_true",
+        help="install bundled Microsoft-signed Unitra Virtual Audio Cable driver (elevated)",
+    )
+    parser.add_argument(
+        "--uninstall-unitra-mic",
+        action="store_true",
+        help="remove Southbridge-installed Unitra Virtual Audio Cable driver (elevated)",
+    )
     sub = parser.add_subparsers(dest="cmd")
 
     p_run = sub.add_parser("run", help="run the daemon (default)")
@@ -194,6 +204,20 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     _setup_logging(args.verbose)
+
+    if getattr(args, "install_unitra_mic", False):
+        from southbridged.platform_io.unitra_mic import install_unitra_mic
+
+        res = install_unitra_mic()
+        print(res.get("message", ""))
+        return 0 if res.get("ok") else 1
+
+    if getattr(args, "uninstall_unitra_mic", False):
+        from southbridged.platform_io.unitra_mic import uninstall_unitra_mic
+
+        res = uninstall_unitra_mic()
+        print(res.get("message", ""))
+        return 0 if res.get("ok") else 1
 
     cmd = args.cmd or "run"
     if cmd == "gui":

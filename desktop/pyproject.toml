@@ -16,7 +16,7 @@ dependencies = [
 [project.optional-dependencies]
 tray = ["pystray>=0.19", "pillow>=10"]
 dev = ["pytest>=8", "ruff>=0.4"]
-windows = ["pyaudiowpatch", "pyvirtualcam>=0.14", "imageio-ffmpeg>=0.4.9", "numpy>=1.26", "dxcam>=0.3", "pycaw>=0.2"]
+windows = ["pyaudiowpatch", "imageio-ffmpeg>=0.4.9", "numpy>=1.26", "dxcam>=0.3", "pycaw>=0.2"]
 
 [project.scripts]
 southbridged = "southbridged.__main__:main"

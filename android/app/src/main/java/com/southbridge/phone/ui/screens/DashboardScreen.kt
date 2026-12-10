@@ -63,6 +63,7 @@ import com.southbridge.phone.files.FileTransferModule
 import com.southbridge.phone.files.TransferBus
 import com.southbridge.phone.macro.MacroDeckModule
 import com.southbridge.phone.net.LanNetworkHelper
+import com.southbridge.phone.net.PcMicInfo
 import com.southbridge.phone.service.BridgeForegroundService
 import com.southbridge.phone.service.MonitorBus
 import com.southbridge.phone.service.VolumeBus
@@ -119,6 +120,7 @@ fun SouthbridgeDashboard(
     val localWifiIp by LanNetworkHelper.localWifiIp.collectAsState()
     val paired by BridgeForegroundService.paired.collectAsState()
     val modules by BridgeForegroundService.modules.collectAsState()
+    val pcMicInfo by BridgeForegroundService.pcMicInfo.collectAsState()
 
     val context = LocalContext.current
     val viewerActivity = context as? Activity
@@ -533,6 +535,7 @@ fun SouthbridgeDashboard(
                             connected = connected,
                             serviceOn = serviceOn,
                             micEnabled = micOn,
+                            pcMicInfo = pcMicInfo,
                             onToggleMic = { toggleModuleAndSyncUi("mic", it) },
                             onSetGain = onSetGain,
                             onSetMicNoise = onSetMicNoise,
@@ -935,6 +938,7 @@ private fun MicControlSection(
     connected: Boolean,
     serviceOn: Boolean,
     micEnabled: Boolean,
+    pcMicInfo: PcMicInfo,
     onToggleMic: (Boolean) -> Unit,
     onSetGain: (Float) -> Unit,
     onSetMicNoise: (Boolean, Float) -> Unit,
@@ -993,10 +997,20 @@ private fun MicControlSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val micStatusText = when {
+                connected && pcMicInfo.captureDevice.isNotBlank() && active ->
+                    "Streaming to PC · Select '${pcMicInfo.captureDevice}' in voice apps"
+                connected && pcMicInfo.captureDevice.isNotBlank() ->
+                    "PC ready (${pcMicInfo.captureDevice}) · Toggle ON to stream mic"
+                connected && pcMicInfo.backend == "none" ->
+                    "Built-in Unitra Virtual Mic unavailable on PC — re-run Southbridge Setup"
+                active -> "Applied live to microphone stream"
+                else -> "Toggle ON in the corner to stream mic to PC"
+            }
             Text(
-                if (active) "Applied live to microphone stream" else "Toggle ON in the corner to stream mic to PC",
+                micStatusText,
                 style = MaterialTheme.typography.bodySmall,
-                color = ObsidianColors.TextSecondary,
+                color = if (connected && pcMicInfo.backend == "none") ObsidianColors.Amber else ObsidianColors.TextSecondary,
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(
@@ -1079,8 +1093,8 @@ private fun VirtualCameraSection(
         Text(
             text = when {
                 !connected -> "Connect to the PC to toggle the 720p virtual webcam feed."
-                cameraOn && usbMode -> "Streaming unfragmented H.264 video directly over USB to OBS Virtual Camera."
-                cameraOn -> "Streaming 720p H.264 camera feed over UDP to OBS Virtual Camera on the PC."
+                cameraOn && usbMode -> "Streaming unfragmented H.264 video directly over USB to Southbridge Camera."
+                cameraOn -> "Streaming 720p H.264 camera feed over UDP to Southbridge Camera on the PC."
                 else -> "Off — toggle ON in the corner to use your phone as a PC webcam."
             },
             style = MaterialTheme.typography.bodySmall,

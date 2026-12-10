@@ -33,7 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.southbridge.phone.service.BridgeForegroundService
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -635,6 +637,12 @@ fun HeroLinkCard(
             }
         }
 
+        HeroLinkMetricsStrip(
+            serviceOn = serviceOn,
+            isConnected = isConnected,
+            usbMode = usbMode,
+        )
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -742,6 +750,83 @@ fun HeroLinkCard(
                 color = if (serviceOn) ObsidianColors.Cyan else ObsidianColors.TextMuted,
             )
         }
+    }
+}
+
+@Composable
+private fun HeroLinkMetricsStrip(
+    serviceOn: Boolean,
+    isConnected: Boolean,
+    usbMode: Boolean,
+) {
+    val metrics by BridgeForegroundService.linkMetrics.collectAsState()
+    val rtt = metrics.rttMs
+    val peak = metrics.peakMs
+    val loss = metrics.lossPct
+    val proto = metrics.transport
+
+    val statusColor = when {
+        !serviceOn || !isConnected -> ObsidianColors.TextMuted
+        proto == "udp_blocked" -> ObsidianColors.Amber
+        (loss ?: 0) >= 5 || (rtt ?: 0) > 100 -> ObsidianColors.Rose
+        (loss ?: 0) > 0 || (rtt ?: 0) > 30 || (peak ?: 0) > 80 -> ObsidianColors.Amber
+        rtt != null -> ObsidianColors.Emerald
+        else -> ObsidianColors.TextSecondary
+    }
+
+    val pingText = when {
+        !serviceOn || !isConnected -> "PING  --"
+        proto == "udp_blocked" -> "TCP  ${rtt?.let { "$it ms" } ?: "--"}"
+        rtt != null -> {
+            val peakNote = if (peak != null && peak > rtt + 25) " (pk ${peak}ms)" else ""
+            val tcpTag = if (proto == "tcp") " USB" else ""
+            "PING  ${rtt}ms$peakNote$tcpTag"
+        }
+        usbMode -> "PING  <1ms"
+        else -> "PROBING..."
+    }
+
+    val lossText = when {
+        !serviceOn || !isConnected -> "LOSS  --"
+        proto == "udp_blocked" -> "UDP BLOCKED"
+        loss != null -> "LOSS  $loss%"
+        else -> "LOSS  --"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ObsidianColors.SurfaceElevated)
+            .border(1.dp, ObsidianColors.Border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(statusColor),
+            )
+            Text(
+                text = pingText,
+                style = ObsidianType.TabularMono,
+                color = if (serviceOn && isConnected) statusColor else ObsidianColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = lossText,
+            style = ObsidianType.TabularMono,
+            color = if (serviceOn && isConnected) statusColor else ObsidianColors.TextMuted,
+            maxLines = 1,
+        )
     }
 }
 

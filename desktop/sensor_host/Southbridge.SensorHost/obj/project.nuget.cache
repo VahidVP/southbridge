@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "r6iLGJr0PLg=",
+  "dgSpecHash": "goJ9ig6XFMU=",
   "success": true,
-  "projectFilePath": "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
+  "projectFilePath": "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\blacksharp.core\\1.0.7\\blacksharp.core.1.0.7.nupkg.sha512",
     "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\diskinfotoolkit\\1.1.2\\diskinfotoolkit.1.1.2.nupkg.sha512",
@@ -30,7 +30,10 @@
     "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\system.codedom\\10.0.13\\system.codedom.10.0.13.nupkg.sha512",
     "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\system.io.ports\\10.0.3\\system.io.ports.10.0.3.nupkg.sha512",
     "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\system.management\\10.0.13\\system.management.10.0.13.nupkg.sha512",
-    "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\system.threading.accesscontrol\\10.0.3\\system.threading.accesscontrol.10.0.3.nupkg.sha512"
+    "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\system.threading.accesscontrol\\10.0.3\\system.threading.accesscontrol.10.0.3.nupkg.sha512",
+    "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\8.0.30\\microsoft.netcore.app.runtime.win-x64.8.0.30.nupkg.sha512",
+    "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\8.0.30\\microsoft.windowsdesktop.app.runtime.win-x64.8.0.30.nupkg.sha512",
+    "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\8.0.30\\microsoft.aspnetcore.app.runtime.win-x64.8.0.30.nupkg.sha512"
   ],
   "logs": []
 }

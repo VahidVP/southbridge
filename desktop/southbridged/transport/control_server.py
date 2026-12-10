@@ -54,6 +54,7 @@ class PeerSession:
     last_seen: float = field(default_factory=time.monotonic)
     seq: int = 0
     write_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    link_stats: dict = field(default_factory=dict, repr=False)
     _cipher_key: bytes = field(default=b"", repr=False)
     _cipher: object | None = field(default=None, repr=False)
 
@@ -208,6 +209,7 @@ class ControlServer:
         self.on_udp_frame: callable | None = None
         self.on_pointer_frame: callable | None = None
         self.on_config: callable | None = None
+        self.mic_info_provider: callable | None = None
         self._pings: dict[int, asyncio.Future] = {}
         self._dialed_tasks: set[asyncio.Task] = set()
 
@@ -463,6 +465,26 @@ class ControlServer:
                 if fut and not fut.done():
                     fut.set_result(time.time_ns())
                 return session
+            if text.startswith("cping:"):
+                await send_control(
+                    session,
+                    Frame(
+                        msg_type=int(MsgType.TEXT),
+                        channel=int(Channel.CONTROL),
+                        flags=Flags.REPLY,
+                        seq=session.next_seq(),
+                        payload=("cpong:" + text[6:]).encode("utf-8"),
+                    ),
+                )
+                return session
+            if text.startswith("link_stats:"):
+                try:
+                    parsed = json.loads(text[11:])
+                    if isinstance(parsed, dict):
+                        session.link_stats = parsed
+                except ValueError:
+                    pass
+                return session
             log.debug("text: %s", text)
             return session
         if frame.msg_type == int(MsgType.ERROR):
@@ -528,6 +550,11 @@ class ControlServer:
             "encrypted": bool(session.session_key),
             "adapters": adapters,
         }
+        if self.mic_info_provider is not None:
+            with contextlib.suppress(Exception):
+                mic_info = self.mic_info_provider() or {}
+                welcome["mic_backend"] = str(mic_info.get("backend", "none"))
+                welcome["mic_capture_device"] = str(mic_info.get("capture_device", ""))
         pair_code = str(info.get("pair_code", "") or "")
         if pair_code:
             ok = self._try_pair(pair_code)

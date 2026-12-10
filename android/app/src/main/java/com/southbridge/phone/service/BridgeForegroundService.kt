@@ -26,8 +26,10 @@ import com.southbridge.phone.biometrics.AuthBridge
 import com.southbridge.phone.config.AppConfig
 import com.southbridge.phone.net.ControlSession
 import com.southbridge.phone.net.LanNetworkHelper
+import com.southbridge.phone.net.LinkMetrics
 import com.southbridge.phone.net.NsdPeerManager
 import com.southbridge.phone.net.PcAdapter
+import com.southbridge.phone.net.PcMicInfo
 import com.southbridge.phone.net.PeerInfo
 import com.southbridge.phone.net.SessionState
 import com.southbridge.phone.net.UdpStreamer
@@ -751,17 +753,41 @@ class BridgeForegroundService : LifecycleService() {
                 _sessionState.value = state.name.lowercase()
                 if (state != SessionState.CONNECTED) {
                     VolumeBus.clear()
+                    _linkMetrics.value = LinkMetrics()
                     if (state == SessionState.DISCONNECTED) {
                         TelemetryStore.reset()
+                        _pcMicInfo.value = PcMicInfo()
                     }
                 }
                 if (state == SessionState.CONNECTED) {
                     val target = ctrl.lastServer.value
+                    _pcMicInfo.value = ctrl.pcMicInfo.value
+                    val isLoopback = target != null && LanNetworkHelper.isLoopbackOrLocalhost(target.host)
                     if (target != null && udpEndpoint != "${target.host}:${target.udpPort}") {
-                        udp.open(target.host, target.udpPort)
+                        udp.open(target.host, target.udpPort, enablePingProbe = !isLoopback)
                         udpEndpoint = "${target.host}:${target.udpPort}"
                         _peerHost.value = "${target.host}:${target.tcpPort}"
                         camera?.sendCodecConfig()
+                    }
+                    if (target != null) {
+                        val pingTick = (ticks % 2 == 0)
+                        val live = if (isLoopback) {
+                            if (pingTick) ctrl.sendTcpPing()
+                            ctrl.tcpMetrics.value.copy(transport = "tcp", lossPct = 0)
+                        } else {
+                            val udpStats = udp.linkMetrics.value
+                            if (udpStats.transport == "udp_blocked") {
+                                if (pingTick) ctrl.sendTcpPing()
+                                val tcpStats = ctrl.tcpMetrics.value
+                                udpStats.copy(rttMs = tcpStats.rttMs, peakMs = tcpStats.peakMs)
+                            } else {
+                                udpStats
+                            }
+                        }
+                        _linkMetrics.value = live
+                        if (pingTick) {
+                            ctrl.sendLinkStats(live)
+                        }
                     }
                 } else if (udpEndpoint.isNotEmpty()) {
                     udp.close()
@@ -1261,6 +1287,12 @@ class BridgeForegroundService : LifecycleService() {
         private val _paired = MutableStateFlow(false)
         val paired: StateFlow<Boolean> = _paired
 
+        private val _linkMetrics = MutableStateFlow(LinkMetrics())
+        val linkMetrics: StateFlow<LinkMetrics> = _linkMetrics
+
+        private val _pcMicInfo = MutableStateFlow(PcMicInfo())
+        val pcMicInfo: StateFlow<PcMicInfo> = _pcMicInfo
+
         private val _modules = MutableStateFlow(
             mapOf(
                 "imu" to true,
@@ -1278,6 +1310,8 @@ class BridgeForegroundService : LifecycleService() {
             _sessionState.value = "disconnected"
             _peerHost.value = ""
             _linkNotice.value = ""
+            _linkMetrics.value = LinkMetrics()
+            _pcMicInfo.value = PcMicInfo()
             VolumeBus.clear()
             TelemetryStore.reset()
             MonitorBus.setRunning(false)

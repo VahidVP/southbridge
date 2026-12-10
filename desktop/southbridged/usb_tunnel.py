@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,26 @@ from typing import Any
 log = logging.getLogger("southbridge.usb")
 
 
+def _bundled_adb_candidates() -> list[Path]:
+    out: list[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass:
+            out.append(Path(meipass) / "bin" / "adb" / "adb.exe")
+        out.append(exe_dir / "bin" / "adb" / "adb.exe")
+    else:
+        desktop_root = Path(__file__).resolve().parents[1]
+        out.append(desktop_root / "bin" / "adb" / "adb.exe")
+    return out
+
+
 def find_adb() -> str | None:
-    """Locate adb.exe from PATH, Android SDK, scrcpy, or common locations."""
+    """Locate bundled adb.exe first, then PATH, Android SDK, scrcpy, or common locations."""
+    for bundled in _bundled_adb_candidates():
+        if bundled.is_file():
+            return str(bundled)
+
     which = shutil.which("adb.exe") or shutil.which("adb")
     if which and which.lower().endswith(".exe") and Path(which).is_file():
         return which

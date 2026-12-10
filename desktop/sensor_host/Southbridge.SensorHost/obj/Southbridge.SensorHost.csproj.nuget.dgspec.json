@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj": {}
+    "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj": {}
   },
   "projects": {
-    "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj": {
+    "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
+        "projectUniqueName": "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
         "projectName": "Southbridge.SensorHost",
-        "projectPath": "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
+        "projectPath": "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\Southbridge.SensorHost.csproj",
         "packagesPath": "C:\\Users\\Raouf_Rayane\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\obj\\",
+        "outputPath": "c:\\Users\\Raouf_Rayane\\Documents\\GitHub\\southbridge\\desktop\\sensor_host\\Southbridge.SensorHost\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\Raouf_Rayane\\AppData\\Roaming\\NuGet\\NuGet.Config"
@@ -20,7 +20,7 @@
           "net8.0"
         ],
         "sources": {
-          "https://api.nuget.org/v3/index.json": {}
+          "C:\\Users\\Raouf_Rayane\\.gemini\\antigravity\\brain\\5ff27d8e-93b9-4b6a-a392-8d292185f1e2\\scratch\\nupkgs": {}
         },
         "frameworks": {
           "net8.0": {
@@ -66,12 +66,31 @@
           ],
           "assetTargetFallback": true,
           "warn": true,
+          "downloadDependencies": [
+            {
+              "name": "Microsoft.AspNetCore.App.Runtime.win-x64",
+              "version": "[8.0.30, 8.0.30]"
+            },
+            {
+              "name": "Microsoft.NETCore.App.Runtime.win-x64",
+              "version": "[8.0.30, 8.0.30]"
+            },
+            {
+              "name": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+              "version": "[8.0.30, 8.0.30]"
+            }
+          ],
           "frameworkReferences": {
             "Microsoft.NETCore.App": {
               "privateAssets": "all"
             }
           },
           "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.400/PortableRuntimeIdentifierGraph.json"
+        }
+      },
+      "runtimes": {
+        "win-x64": {
+          "#import": []
         }
       }
     }

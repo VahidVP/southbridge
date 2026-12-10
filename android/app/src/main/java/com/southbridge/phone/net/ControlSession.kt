@@ -38,6 +38,28 @@ data class PeerInfo(
     val adapters: List<PcAdapter> = emptyList(),
 )
 
+data class PcMicInfo(
+    val backend: String = "none",
+    val captureDevice: String = "",
+)
+
+internal fun normalizeWelcomeMicInfo(backend: String?, captureDevice: String?): PcMicInfo {
+    val cleanBackend = backend?.trim().orEmpty().ifEmpty { "none" }
+    val cleanCapture = captureDevice?.trim().orEmpty()
+    val lowerBackend = cleanBackend.lowercase()
+    val lowerCapture = cleanCapture.lowercase()
+    if ("vb" in lowerBackend || "vb-audio" in lowerCapture || lowerCapture.startsWith("cable ")) {
+        return PcMicInfo(backend = "none", captureDevice = "")
+    }
+    return PcMicInfo(backend = cleanBackend, captureDevice = cleanCapture)
+}
+
+internal fun parseWelcomeMicInfo(json: JSONObject): PcMicInfo =
+    normalizeWelcomeMicInfo(
+        backend = json.optString("mic_backend", ""),
+        captureDevice = json.optString("mic_capture_device", ""),
+    )
+
 enum class SessionState { DISCONNECTED, CONNECTING, HANDSHAKING, CONNECTED }
 
 private data class PendingSend(
@@ -160,6 +182,14 @@ class ControlSession(
 
     private val _lastServer = MutableStateFlow<PeerInfo?>(null)
     val lastServer: StateFlow<PeerInfo?> = _lastServer
+
+    private val tcpTracker = LinkProbeTracker(blockedAfterTimeouts = 999)
+    private val tcpPingSeq = AtomicInteger(0)
+    private val _tcpMetrics = MutableStateFlow(LinkMetrics())
+    val tcpMetrics: StateFlow<LinkMetrics> = _tcpMetrics
+
+    private val _pcMicInfo = MutableStateFlow(PcMicInfo())
+    val pcMicInfo: StateFlow<PcMicInfo> = _pcMicInfo
 
     var onBiometricChallenge: ((ByteArray) -> Unit)? = null
     var onTelemetry: ((String) -> Unit)? = null
@@ -286,8 +316,30 @@ class ControlSession(
             resetPendingTouchLocked()
         }
         runCatching { socket.close() }
+        tcpTracker.reset()
+        tcpPingSeq.set(0)
+        _tcpMetrics.value = LinkMetrics()
         sessionKey = null
         _state.value = SessionState.DISCONNECTED
+    }
+
+    fun sendTcpPing() {
+        if (_state.value != SessionState.CONNECTED) return
+        val s = tcpPingSeq.incrementAndGet()
+        val now = System.nanoTime()
+        tcpTracker.recordSent(s, now)
+        send(MsgType.TEXT, Channel.CONTROL, "cping:$s:$now".toByteArray())
+        _tcpMetrics.value = tcpTracker.expireOld(now)
+    }
+
+    fun sendLinkStats(stats: LinkMetrics) {
+        if (_state.value != SessionState.CONNECTED) return
+        val obj = JSONObject()
+        if (stats.rttMs != null) obj.put("rtt_ms", stats.rttMs)
+        if (stats.peakMs != null) obj.put("peak_ms", stats.peakMs)
+        if (stats.lossPct != null) obj.put("loss_pct", stats.lossPct)
+        if (stats.transport.isNotEmpty()) obj.put("proto", stats.transport)
+        send(MsgType.TEXT, Channel.CONTROL, "link_stats:$obj".toByteArray())
     }
 
     /**
@@ -624,6 +676,7 @@ class ControlSession(
                         val remoteTcpPort = json.optInt("tcp_port", _lastServer.value?.tcpPort ?: Protocol.DEFAULT_TCP_PORT)
                         val remoteUdpPort = json.optInt("udp_port", _lastServer.value?.udpPort ?: Protocol.DEFAULT_UDP_PORT)
                         val adapters = parseWelcomeAdapters(json)
+                        _pcMicInfo.value = parseWelcomeMicInfo(json)
                         if (remoteHost.isNotEmpty()) {
                             val current = _lastServer.value
                             _lastServer.value = (current ?: PeerInfo(host = remoteHost)).copy(
@@ -635,6 +688,9 @@ class ControlSession(
                         }
                         _state.value = SessionState.CONNECTED
                         established = true
+                        tcpTracker.reset()
+                        tcpPingSeq.set(0)
+                        _tcpMetrics.value = LinkMetrics()
                         startHeartbeat()
                         onWelcome?.invoke(remoteHost, remoteTcpPort, adapters)
                         Log.i(TAG, "connected to $remoteHost encrypted=${sessionKey != null} adapters=${adapters.size}")
@@ -660,6 +716,12 @@ class ControlSession(
                         if (text.startsWith("ping:")) {
                             // Latency probe: echo back as pong.
                             send(MsgType.TEXT, Channel.CONTROL, text.replaceFirst("ping", "pong").toByteArray())
+                        } else if (text.startsWith("cpong:")) {
+                            val parts = text.removePrefix("cpong:").split(":")
+                            val pingSeq = parts.firstOrNull()?.toIntOrNull()
+                            if (pingSeq != null) {
+                                _tcpMetrics.value = tcpTracker.recordAck(pingSeq, System.nanoTime())
+                            }
                         }
                     }
                     MsgType.CONFIG -> {

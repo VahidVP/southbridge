@@ -4,8 +4,11 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $desktopDir = Join-Path $root "desktop"
 
-$exe = Join-Path $root "export\southbridged.exe"
-if (Test-Path $exe) {
+$installedExe = Join-Path $env:ProgramFiles "Southbridge\southbridged.exe"
+$distExe = Join-Path $desktopDir "dist\southbridged\southbridged.exe"
+$exportExe = Join-Path $root "export\southbridged.exe"
+$exe = @($installedExe, $distExe, $exportExe) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($exe) {
     $target = $exe
     $args = "--tray-only"
     Write-Host "Using packaged exe: $exe"
@@ -13,10 +16,10 @@ if (Test-Path $exe) {
     # Fall back to running from source with pythonw (no console window).
     $pythonwCmd = Get-Command pythonw.exe -ErrorAction SilentlyContinue
     $pythonw = if ($pythonwCmd) { $pythonwCmd.Source } else { $null }
-    if (-not $pythonw) { throw "pythonw.exe not found on PATH and no export\southbridged.exe - run scripts\build_desktop.ps1 first." }
+    if (-not $pythonw) { throw "pythonw.exe not found on PATH and no packaged southbridged.exe - run scripts\build_desktop.ps1 first." }
     $target = $pythonw
     $args = "-m southbridged run --tray-only"
-    Write-Host "Using pythonw from source (run scripts\build_desktop.ps1 for a standalone exe)"
+    Write-Host "Using pythonw from source (run scripts\build_desktop.ps1 for a standalone installer)"
 }
 
 $startup = [Environment]::GetFolderPath("Startup")
