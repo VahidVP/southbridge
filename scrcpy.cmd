@@ -1,0 +1,2 @@
+@"%LOCALAPPDATA%\scrcpy\scrcpy.exe" %*
+

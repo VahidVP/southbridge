@@ -1,0 +1,76 @@
+from enum import IntEnum, IntFlag
+
+
+class MsgType(IntEnum):
+    HELLO = 0x01
+    WELCOME = 0x02
+    HEARTBEAT = 0x03
+    BYE = 0x04
+    CONFIG = 0x05
+    BIOMETRIC_CHALLENGE = 0x10
+    BIOMETRIC_RESPONSE = 0x11
+    BIOMETRIC_RESULT = 0x12
+    IMU_SAMPLE = 0x20
+    POINTER_DELTA = 0x21
+    VIDEO_FRAME = 0x30
+    AUDIO_PCM = 0x31
+    GPS_NMEA = 0x40
+    LIGHT_LUX = 0x41
+    MACRO_EVENT = 0x50
+    TELEMETRY = 0x51
+    TEXT = 0x52
+    CLIPBOARD_TEXT = 0x53
+    CLIPBOARD_IMAGE = 0x54
+    FILE_OFFER = 0x55
+    FILE_CHUNK = 0x56
+    FILE_END = 0x57
+    FILE_RESULT = 0x58
+    POWER = 0x59
+    POWER_RESULT = 0x5A
+    KEYSTROKES = 0x5B
+    VOLUME_SET = 0x5C
+    MONITOR_FRAME = 0x60
+    MONITOR_TOUCH = 0x61
+    MONITOR_CTRL = 0x62
+    MONITOR_CURSOR = 0x63
+    VOLUME_STATE = 0x64
+    ERROR = 0x7E
+
+
+class Channel(IntEnum):
+    CONTROL = 0x0000
+    BIOMETRIC = 0x0001
+    MOTION = 0x0010
+    VIDEO = 0x0020
+    AUDIO = 0x0021
+    GPS = 0x0030
+    AMBIENT = 0x0031
+    MACRO = 0x0040
+    TELEMETRY = 0x0041
+    MONITOR = 0x0050
+    CLIPBOARD = 0x0060
+    FILES = 0x0070
+    POWER = 0x0080
+
+
+class Flags(IntFlag):
+    NONE = 0
+    NEEDS_ACK = 1 << 0
+    REPLY = 1 << 1
+    ENCRYPTED = 1 << 2
+    FRAGMENT = 1 << 3
+    KEY_EXCHANGE = 1 << 4
+
+
+class BioStatus(IntEnum):
+    OK = 0
+    FAIL = 1
+    TIMEOUT = 2
+    UNAVAILABLE = 3
+
+
+PROTO_VERSION = 1
+MDNS_TYPE = "_southbridge._tcp.local."
+DEFAULT_TCP_PORT = 8710
+DEFAULT_UDP_PORT = 8711
+DEFAULT_ADMIN_PORT = 8712

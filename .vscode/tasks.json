@@ -1,0 +1,69 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Android: Install & Launch App",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File .\\scripts\\install_apk.ps1",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "Android: Build Debug APK",
+      "type": "shell",
+      "command": "cd android; $env:JAVA_HOME = 'C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.20.101-hotspot'; .\\gradlew assembleDebug",
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Setup and Launch Emulator",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File .\\scripts\\setup_emulator.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Standalone Phone Mirror (scrcpy)",
+      "type": "shell",
+      "command": "& \"$env:LOCALAPPDATA\\scrcpy\\scrcpy.exe\"",
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: View App Logs (Logcat)",
+      "type": "shell",
+      "command": "& \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" logcat -s ControlSession:* BridgeService:* NsdPeerManager:* UdpStreamer:*",
+      "problemMatcher": []
+    },
+    {
+      "label": "Desktop: Run Daemon (southbridged)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File .\\scripts\\run_daemon.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "Desktop: Generate Pairing Code",
+      "type": "shell",
+      "command": "cd desktop; python -m southbridged pair",
+      "problemMatcher": []
+    },
+    {
+      "label": "Desktop: Check Status",
+      "type": "shell",
+      "command": "cd desktop; python -m southbridged status",
+      "problemMatcher": []
+    },
+    {
+      "label": "Desktop: Trigger Phone Biometric Auth",
+      "type": "shell",
+      "command": "cd desktop; python -m southbridged auth",
+      "problemMatcher": []
+    },
+    {
+      "label": "Desktop: Run Full Local Demo (No Phone Needed)",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File .\\scripts\\demo_local.ps1",
+      "problemMatcher": []
+    }
+  ]
+}

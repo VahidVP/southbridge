@@ -1,0 +1,15 @@
+[Unit]
+Description=Southbridge virtual motherboard daemon (southbridged)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/southbridged run
+Restart=on-failure
+RestartSec=3
+# LAN-only app; no extra privileges required (uinput access via `input` group).
+Nice=5
+
+[Install]
+WantedBy=default.target

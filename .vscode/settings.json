@@ -1,0 +1,8 @@
+{
+  "androidPanel.adbPath": "C:\\Users\\Raouf_Rayane\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe",
+  "androidPanel.scrcpyServerPath": "C:\\Users\\Raouf_Rayane\\AppData\\Local\\scrcpy\\scrcpy-server",
+  "androidPanel.package": "com.southbridge.phone",
+  "androidPanel.mode": "stream",
+  "androidPanel.show": "phone",
+  "java.configuration.updateBuildConfiguration": "automatic"
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Southbridge</string>
+    <string name="notification_channel_name">Background link</string>
+    <string name="notification_title">Southbridge</string>
+    <string name="notification_text">Waiting for PC · tap to open</string>
+    <string name="notification_connected">Connected to %1$s</string>
+    <string name="notification_stop">Stop link</string>
+    <string name="battery_opt_title">Keep the link alive</string>
+    <string name="battery_opt_body">Exclude Southbridge from battery optimisation for reliable background operation.</string>
+</resources>
